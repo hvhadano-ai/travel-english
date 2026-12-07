@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>旅の英会話</title>
+<meta name="theme-color" content="#1f3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="旅の英会話">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fff; --ink: #1d2330; --sub: #6b7280;
+    --accent: #1f3a5f; --accent2: #c8102e; --line: #e5e1d8; --chip: #e9e4d8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171c; --card: #1e232b; --ink: #eef0f3; --sub: #9aa3af;
+      --accent: #8fb4e3; --accent2: #ff6b7d; --line: #2c333d; --chip: #2a313b; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: calc(env(safe-area-inset-top) + 10px) 12px 8px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; margin: 0 0 8px; color: var(--accent); letter-spacing: .05em; }
+  .search { display: flex; gap: 6px; }
+  .search input { flex: 1; font-size: 17px; padding: 11px 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); outline: none; }
+  .search input:focus { border-color: var(--accent); }
+  .search button { border: 0; background: var(--chip); color: var(--ink); border-radius: 12px; padding: 0 14px; font-size: 15px; }
+  .tabs { display: flex; gap: 6px; margin-top: 8px; }
+  .tabs button { flex: 1; border: 0; padding: 8px 0; border-radius: 10px; font-size: 14px;
+    background: var(--chip); color: var(--ink); font-weight: 600; }
+  .tabs button.on { background: var(--accent); color: var(--bg); }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 999px; padding: 6px 11px; font-size: 13px; }
+  .chips button.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 40px); }
+  .count { color: var(--sub); font-size: 12px; margin: 6px 2px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 12px 14px; margin-bottom: 8px; }
+  .ja { font-size: 14px; color: var(--sub); }
+  .en { font-size: 19px; font-weight: 600; margin-top: 3px; line-height: 1.35; }
+  .note { font-size: 12.5px; color: var(--sub); margin-top: 5px; line-height: 1.5; }
+  .cat { font-size: 11px; color: var(--sub); float: right; margin-left: 6px; }
+  .acts { display: none; gap: 8px; margin-top: 10px; }
+  .card.open .acts { display: flex; }
+  .acts button { flex: 1; border: 0; background: var(--chip); color: var(--ink);
+    border-radius: 10px; padding: 9px 0; font-size: 14px; }
+  .acts button.fav.on { color: var(--accent2); }
+  .empty { text-align: center; color: var(--sub); padding: 40px 10px; line-height: 1.8; }
+  mark { background: #ffe58a; color: inherit; border-radius: 3px; }
+  @media (prefers-color-scheme: dark) { mark { background: #6b5a12; } }
+  #show { position: fixed; inset: 0; z-index: 20; background: #fff; color: #111; display: none;
+    flex-direction: column; justify-content: center; align-items: center; padding: 30px 24px; text-align: center; }
+  #show.on { display: flex; }
+  #show .big { font-size: clamp(30px, 9vw, 56px); font-weight: 700; line-height: 1.3; }
+  #show .small { font-size: 16px; color: #666; margin-top: 20px; }
+  #show .hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 20px); font-size: 12px; color: #999; }
+  .status { font-size: 11px; color: var(--sub); float: right; font-weight: normal; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🇬🇧 旅の英会話 <span class="status" id="status"></span></h1>
+  <div class="search">
+    <input id="q" type="search" placeholder="日本語でも英語でも検索（例: トイレ, bill）" autocomplete="off">
+    <button id="clear" aria-label="クリア">✕</button>
+  </div>
+  <div class="tabs">
+    <button data-tab="phrase" class="on">フレーズ</button>
+    <button data-tab="word">単語</button>
+    <button data-tab="fav">★ お気に入り</button>
+  </div>
+</header>
+<div class="chips" id="chips"></div>
+<main id="list"></main>
+
+<div id="show"><div class="big" id="showEn"></div><div class="small" id="showJa"></div><div class="hint">タップで閉じる</div></div>
+
+<script src="data.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const catName = Object.fromEntries(CATS.map(c => [c[0], c[2] + " " + c[1]]));
+// id付きの共通形式に
+const items = [
+  ...PHRASES.map((p, i) => ({ id: "p" + i, type: "phrase", cat: p[0], ja: p[1], en: p[2], note: p[3] || "" })),
+  ...WORDS.map((w, i) => ({ id: "w" + i, type: "word", cat: "", ja: w[0], en: w[1], note: w[2] || "" })),
+];
+// カタカナ→ひらがな・小文字化で表記ゆれを吸収
+const norm = s => s.toLowerCase().normalize("NFKC")
+  .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+items.forEach(it => it.hay = norm([it.ja, it.en, it.note, catName[it.cat] || ""].join(" ")));
+
+let tab = "phrase", cat = "all";
+let favs = new Set(JSON.parse(localStorage.getItem("favs") || "[]"));
+const saveFavs = () => localStorage.setItem("favs", JSON.stringify([...favs]));
+
+function renderChips() {
+  const el = $("#chips");
+  if (tab !== "phrase") { el.style.display = "none"; return; }
+  el.style.display = "flex";
+  el.innerHTML = [["all", "すべて", "📚"], ...CATS]
+    .map(c => `<button data-cat="${c[0]}" class="${c[0] === cat ? "on" : ""}">${c[2]} ${c[1]}</button>`).join("");
+}
+
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function hl(text, terms) {
+  let out = esc(text);
+  for (const t of terms) {
+    if (!t) continue;
+    const re = new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    out = out.replace(re, m => `<mark>${m}</mark>`);
+  }
+  return out;
+}
+
+function render() {
+  const raw = $("#q").value.trim();
+  const terms = norm(raw).split(/\s+/).filter(Boolean);
+  const rawTerms = raw.split(/\s+/).filter(Boolean);
+  let list = items.filter(it =>
+    tab === "fav" ? favs.has(it.id) :
+    raw ? true : it.type === tab);
+  if (!raw && tab === "phrase" && cat !== "all") list = list.filter(it => it.cat === cat);
+  if (terms.length) list = list.filter(it => terms.every(t => it.hay.includes(t)));
+  // 検索時は「今のタブ」の結果を先に
+  if (raw && tab !== "fav") list.sort((a, b) => (a.type !== tab) - (b.type !== tab));
+
+  const el = $("#list");
+  if (!list.length) {
+    el.innerHTML = tab === "fav" && !raw
+      ? `<div class="empty">まだお気に入りはありません。<br>カードをタップ →「☆」で追加できます。</div>`
+      : `<div class="empty">見つかりませんでした。<br>別の言い方（例: 「お会計」→「会計」「bill」）で試してみてください。</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="count">${list.length} 件${raw ? "（フレーズ・単語の両方から検索）" : ""}</div>` +
+    list.map(it => `
+    <div class="card" data-id="${it.id}">
+      <span class="cat">${it.type === "word" ? "📖 単語" : esc(catName[it.cat] || "")}</span>
+      <div class="ja">${hl(it.ja, rawTerms)}</div>
+      <div class="en">${hl(it.en, rawTerms)}</div>
+      ${it.note ? `<div class="note">💡 ${hl(it.note, rawTerms)}</div>` : ""}
+      <div class="acts">
+        <button data-act="speak">🔊 読む</button>
+        <button data-act="show">📣 見せる</button>
+        <button data-act="fav" class="fav ${favs.has(it.id) ? "on" : ""}">${favs.has(it.id) ? "★" : "☆"}</button>
+      </div>
+    </div>`).join("");
+}
+
+// 読み上げ（端末内蔵の音声なのでオフラインでも動くことが多い）
+function speak(text) {
+  if (!("speechSynthesis" in window)) return alertish("この端末は読み上げ非対応です");
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/\.\.\./g, "something").replace(/\s\/\s/g, ". "));
+  const voices = speechSynthesis.getVoices();
+  const v = voices.find(v => v.lang === "en-GB") || voices.find(v => v.lang.startsWith("en"));
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : "en-GB";
+  u.rate = 0.9;
+  speechSynthesis.speak(u);
+}
+function alertish(msg) { $("#status").textContent = msg; setTimeout(() => setStatus(), 3000); }
+
+$("#list").addEventListener("click", e => {
+  const card = e.target.closest(".card"); if (!card) return;
+  const it = items.find(x => x.id === card.dataset.id);
+  const act = e.target.closest("button")?.dataset.act;
+  if (!act) { card.classList.toggle("open"); return; }
+  if (act === "speak") speak(it.en);
+  if (act === "show") { $("#showEn").textContent = it.en; $("#showJa").textContent = it.ja; $("#show").classList.add("on"); }
+  if (act === "fav") {
+    favs.has(it.id) ? favs.delete(it.id) : favs.add(it.id); saveFavs();
+    const b = e.target.closest("button"); b.classList.toggle("on"); b.textContent = favs.has(it.id) ? "★" : "☆";
+  }
+});
+$("#show").addEventListener("click", () => $("#show").classList.remove("on"));
+$("#chips").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  cat = b.dataset.cat; renderChips(); render(); window.scrollTo(0, 0);
+});
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  renderChips(); render(); window.scrollTo(0, 0);
+}));
+$("#q").addEventListener("input", render);
+$("#clear").addEventListener("click", () => { $("#q").value = ""; render(); });
+
+function setStatus() {
+  $("#status").textContent = navigator.onLine ? "" : "オフライン中 ✓";
+}
+addEventListener("online", setStatus); addEventListener("offline", setStatus);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").then(() => {
+    if (!navigator.serviceWorker.controller) alertish("オフライン用に保存しました");
+  }).catch(() => {});
+}
+if ("speechSynthesis" in window) speechSynthesis.getVoices();
+
+renderChips(); render(); setStatus();
+</script>
+</body>
+</html>
