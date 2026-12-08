@@ -62,6 +62,40 @@
   #show .big { font-size: clamp(30px, 9vw, 56px); font-weight: 700; line-height: 1.3; }
   #show .small { font-size: 16px; color: #666; margin-top: 20px; }
   #show .hint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 20px); font-size: 12px; color: #999; }
+  .tabs button { font-size: 13px; }
+  header.quizmode .search { display: none; }
+  #quiz h2 { font-size: 15px; margin: 16px 2px 8px; color: var(--accent); }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .opts button { border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 10px; padding: 9px 12px; font-size: 14px; }
+  .opts button.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  #quiz select { width: 100%; font-size: 16px; padding: 10px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .primary { display: block; width: 100%; border: 0; background: var(--accent); color: var(--bg);
+    font-size: 17px; font-weight: 700; padding: 14px; border-radius: 14px; margin-top: 18px; }
+  .secondary { display: block; width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    font-size: 15px; padding: 12px; border-radius: 14px; margin-top: 8px; }
+  .stats { font-size: 13px; color: var(--sub); margin-top: 14px; line-height: 1.7; }
+  .qhead { display: flex; justify-content: space-between; font-size: 13px; color: var(--sub); margin: 12px 2px; }
+  .bar { height: 5px; background: var(--chip); border-radius: 9px; overflow: hidden; margin: 0 2px 14px; }
+  .bar div { height: 100%; background: var(--accent); }
+  .prompt { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px 16px;
+    text-align: center; font-size: 21px; font-weight: 700; line-height: 1.45; min-height: 110px;
+    display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+  .prompt .lbl { font-size: 12px; font-weight: 400; color: var(--sub); }
+  .prompt .bigspk { font-size: 44px; border: 0; background: none; }
+  .choices button { display: block; width: 100%; text-align: left; border: 2px solid var(--line);
+    background: var(--card); color: var(--ink); border-radius: 12px; padding: 13px 14px; font-size: 16px;
+    margin-top: 8px; line-height: 1.4; }
+  .choices button.ok { border-color: #1a9c55; background: #e3f6ea; color: #0d5c31; }
+  .choices button.ng { border-color: var(--accent2); background: #fde7ea; color: #8a0f22; }
+  .fb { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+  .fb .r { font-weight: 700; font-size: 16px; }
+  .fb .en { font-size: 17px; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .score { font-size: 46px; font-weight: 800; text-align: center; color: var(--accent); margin-top: 18px; }
+  .msg { text-align: center; color: var(--sub); margin-bottom: 8px; }
   .status { font-size: 11px; color: var(--sub); float: right; font-weight: normal; }
 </style>
 </head>
@@ -76,10 +110,12 @@
     <button data-tab="phrase" class="on">フレーズ</button>
     <button data-tab="word">単語</button>
     <button data-tab="fav">★ お気に入り</button>
+    <button data-tab="quiz">📝 クイズ</button>
   </div>
 </header>
 <div class="chips" id="chips"></div>
 <main id="list"></main>
+<main id="quiz" hidden></main>
 
 <div id="show"><div class="big" id="showEn"></div><div class="small" id="showJa"></div><div class="hint">タップで閉じる</div></div>
 
@@ -121,6 +157,10 @@ function hl(text, terms) {
 }
 
 function render() {
+  const quiz = tab === "quiz";
+  $("#list").hidden = quiz; $("#quiz").hidden = !quiz;
+  document.querySelector("header").classList.toggle("quizmode", quiz);
+  if (quiz) { if (!Q.qs) quizSetup(); return; }
   const raw = $("#q").value.trim();
   const terms = norm(raw).split(/\s+/).filter(Boolean);
   const rawTerms = raw.split(/\s+/).filter(Boolean);
@@ -191,6 +231,169 @@ document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click
   renderChips(); render(); window.scrollTo(0, 0);
 }));
 $("#q").addEventListener("input", render);
+
+// ================= クイズ =================
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const MODES = [["je", "日→英 4択"], ["ej", "英→日 4択"], ["listen", "🎧 聞き取り"], ["card", "🃏 暗記カード"]];
+const load = (k, d) => JSON.parse(localStorage.getItem(k) || JSON.stringify(d));
+let qset = load("qset", { mode: "je", range: "all", n: 10 });
+let weak = load("weak", {});        // id -> 間違えた回数
+let qstat = load("qstat", { done: 0, ok: 0 });
+const saveQ = () => { localStorage.setItem("weak", JSON.stringify(weak)); localStorage.setItem("qstat", JSON.stringify(qstat)); };
+let Q = {};
+
+function quizPool(range) {
+  if (range === "all") return items.filter(i => i.type === "phrase");
+  if (range === "word") return items.filter(i => i.type === "word");
+  if (range === "mix") return items;
+  if (range === "fav") return items.filter(i => favs.has(i.id));
+  if (range === "weak") return items.filter(i => weak[i.id]);
+  return items.filter(i => i.cat === range);
+}
+
+function quizSetup(msg) {
+  Q = {};
+  const nWeak = Object.keys(weak).length;
+  const rate = qstat.done ? Math.round(qstat.ok / qstat.done * 100) : null;
+  $("#quiz").innerHTML = `
+    ${msg ? `<div class="stats" style="color:var(--accent2)">${msg}</div>` : ""}
+    <h2>出題形式</h2>
+    <div class="opts" data-k="mode">${MODES.map(m => `<button data-v="${m[0]}" class="${qset.mode === m[0] ? "on" : ""}">${m[1]}</button>`).join("")}</div>
+    <h2>範囲</h2>
+    <select id="qrange">
+      <option value="all">📚 フレーズすべて</option>
+      ${CATS.map(c => `<option value="${c[0]}">${c[2]} ${c[1]}</option>`).join("")}
+      <option value="word">📖 単語</option>
+      <option value="mix">🔀 フレーズ＋単語</option>
+      <option value="fav">★ お気に入り（${favs.size}）</option>
+      <option value="weak">😣 苦手（間違えた問題 ${nWeak}）</option>
+    </select>
+    <h2>問題数</h2>
+    <div class="opts" data-k="n">${[5, 10, 20].map(n => `<button data-v="${n}" class="${qset.n === n ? "on" : ""}">${n}問</button>`).join("")}</div>
+    <button class="primary" data-q="start">スタート</button>
+    <div class="stats">
+      これまで: ${qstat.done}問${rate !== null ? `・正答率 ${rate}%` : ""}<br>
+      苦手リスト: ${nWeak}件（間違えると追加、苦手モードで正解すると減ります）<br>
+      ${qset.mode === "listen" ? "🎧 聞き取りは端末の音声を使います。音が出ない時は「英文を表示」で読めます。" : ""}
+    </div>`;
+  $("#qrange").value = qset.range;
+}
+
+function quizStart(list) {
+  const pool = list || shuffle(quizPool(qset.range)).slice(0, qset.n);
+  if (!pool.length) return quizSetup("この範囲にはまだ問題がありません。別の範囲を選んでください。");
+  Q = { qs: pool, i: 0, ok: 0, wrong: [], answered: false };
+  quizQuestion();
+}
+
+function distractors(it, key) {
+  const same = items.filter(x => x.type === it.type && x.id !== it.id && x[key] !== it[key]);
+  const near = shuffle(same.filter(x => x.cat === it.cat));
+  const far = shuffle(same.filter(x => x.cat !== it.cat));
+  return [...near, ...far].slice(0, 3);
+}
+
+function quizQuestion() {
+  const it = Q.qs[Q.i], mode = qset.mode;
+  Q.answered = false;
+  const head = `<div class="qhead"><span>${Q.i + 1} / ${Q.qs.length}</span><span>正解 ${Q.ok}</span><span data-q="quit">✕ やめる</span></div>
+    <div class="bar"><div style="width:${Q.i / Q.qs.length * 100}%"></div></div>`;
+  let body;
+  if (mode === "card") {
+    body = `<div class="prompt"><span class="lbl">英語で言うと？（心の中で言ってから答えを見る）</span>${esc(it.ja)}</div>
+      <div id="cardAns"><button class="primary" data-q="reveal">答えを見る</button></div>`;
+  } else {
+    const key = mode === "je" ? "en" : "ja";
+    const opts = shuffle([it, ...distractors(it, key)]);
+    Q.opts = opts;
+    const prompt = mode === "je" ? `<span class="lbl">英語で言うと？</span>${esc(it.ja)}`
+      : mode === "ej" ? `<span class="lbl">どういう意味？</span>${esc(it.en)}`
+      : `<span class="lbl">聞こえた英語の意味は？</span><button class="bigspk" data-q="speak">🔊</button><span class="lbl" data-q="peek" id="peek">英文を表示</span>`;
+    body = `<div class="prompt">${prompt}</div>
+      <div class="choices">${opts.map((o, k) => `<button data-q="ans" data-k="${k}">${esc(o[key])}</button>`).join("")}</div>
+      <div id="fbox"></div>`;
+  }
+  $("#quiz").innerHTML = head + body;
+  window.scrollTo(0, 0);
+  if (mode === "listen") setTimeout(() => speak(it.en), 300);
+}
+
+function feedback(it, ok) {
+  return `<div class="fb">
+    <div class="r" style="color:${ok ? "#1a9c55" : "var(--accent2)"}">${ok ? "⭕ 正解！" : "❌ 残念"}</div>
+    <div class="ja">${esc(it.ja)}</div><div class="en">${esc(it.en)}</div>
+    ${it.note ? `<div class="note">💡 ${esc(it.note)}</div>` : ""}
+  </div>`;
+}
+
+function record(it, ok) {
+  qstat.done++;
+  if (ok) { Q.ok++; qstat.ok++; if (weak[it.id] && qset.range === "weak") { if (--weak[it.id] <= 0) delete weak[it.id]; } }
+  else { Q.wrong.push(it); weak[it.id] = (weak[it.id] || 0) + 1; }
+  saveQ();
+}
+
+function quizNext() {
+  Q.i++;
+  if (Q.i < Q.qs.length) return quizQuestion();
+  const pct = Math.round(Q.ok / Q.qs.length * 100);
+  const msg = pct === 100 ? "パーフェクト！🎉" : pct >= 80 ? "いい感じ！👍" : pct >= 50 ? "あと少し！💪" : "復習してもう一回！📚";
+  $("#quiz").innerHTML = `
+    <div class="score">${Q.ok} / ${Q.qs.length}</div><div class="msg">${msg}</div>
+    ${Q.wrong.length ? `<h2>間違えた問題（苦手リストに追加済み）</h2>` + Q.wrong.map(it => `
+      <div class="card"><div class="ja">${esc(it.ja)}</div><div class="en">${esc(it.en)}</div>
+      ${it.note ? `<div class="note">💡 ${esc(it.note)}</div>` : ""}</div>`).join("") : ""}
+    ${Q.wrong.length ? `<button class="primary" data-q="retry">間違えた問題だけもう一度</button>` : ""}
+    <button class="${Q.wrong.length ? "secondary" : "primary"}" data-q="again">同じ設定でもう一回</button>
+    <button class="secondary" data-q="setup">設定に戻る</button>`;
+  window.scrollTo(0, 0);
+}
+
+$("#quiz").addEventListener("change", e => {
+  if (e.target.id === "qrange") { qset.range = e.target.value; localStorage.setItem("qset", JSON.stringify(qset)); }
+});
+$("#quiz").addEventListener("click", e => {
+  const opt = e.target.closest(".opts button");
+  if (opt) {
+    const k = opt.parentElement.dataset.k;
+    qset[k] = k === "n" ? +opt.dataset.v : opt.dataset.v;
+    localStorage.setItem("qset", JSON.stringify(qset));
+    return quizSetup();
+  }
+  const el = e.target.closest("[data-q]"); if (!el) return;
+  const act = el.dataset.q, it = Q.qs && Q.qs[Q.i];
+  if (act === "start") quizStart();
+  if (act === "setup") quizSetup();
+  if (act === "quit") quizSetup();
+  if (act === "again") quizStart();
+  if (act === "retry") quizStart(shuffle(Q.wrong));
+  if (act === "speak") speak(it.en);
+  if (act === "peek") el.outerHTML = `<span>${esc(it.en)}</span>`;
+  if (act === "next") quizNext();
+  if (act === "ans" && !Q.answered) {
+    Q.answered = true;
+    const pick = Q.opts[+el.dataset.k], ok = pick.id === it.id;
+    document.querySelectorAll(".choices button").forEach((b, k) => {
+      if (Q.opts[k].id === it.id) b.classList.add("ok");
+      else if (b === el) b.classList.add("ng");
+    });
+    record(it, ok);
+    $("#fbox").innerHTML = feedback(it, ok) + `<div class="row" style="margin-top:8px">
+      <button class="secondary" data-q="speak" style="margin:0">🔊 読む</button>
+      <button class="primary" data-q="next" style="margin:0">次へ →</button></div>`;
+    if (navigator.vibrate) navigator.vibrate(ok ? 30 : [60, 40, 60]);
+  }
+  if (act === "reveal") {
+    $("#cardAns").innerHTML = `<div class="fb"><div class="en">${esc(it.en)}</div>
+      ${it.note ? `<div class="note">💡 ${esc(it.note)}</div>` : ""}</div>
+      <button class="secondary" data-q="speak">🔊 読む</button>
+      <div class="row" style="margin-top:8px">
+        <button class="secondary" data-q="card-ng" style="margin:0">😣 まだ</button>
+        <button class="primary" data-q="card-ok" style="margin:0">😊 覚えた</button></div>`;
+    speak(it.en);
+  }
+  if (act === "card-ok" || act === "card-ng") { record(it, act === "card-ok"); quizNext(); }
+});
 $("#clear").addEventListener("click", () => { $("#q").value = ""; render(); });
 
 function setStatus() {
